@@ -250,6 +250,49 @@ app.get('/api/alerts', (req, res) => {
   res.json(all);
 });
 
+// ── DevOps Health Check ──────────────────────────────────────────────────────
+app.get('/health', (req, res) => {
+  res.status(200).json({
+    status: 'healthy',
+    service: 'ev-fleet-backend',
+    version: '2.0.0',
+    uptimeSeconds: Math.floor(process.uptime()),
+    connectedClients: wss.clients.size,
+    timestamp: new Date().toISOString(),
+  });
+});
+
+// ── Fleet Analytics Summary ──────────────────────────────────────────────────
+app.get('/api/analytics', (req, res) => {
+  const list = Object.values(vehicles);
+  const total = list.length;
+  const avgBattery = total ? round(list.reduce((s, v) => s + v.battery, 0) / total, 1) : 0;
+  const activeCount = list.filter(v => v.speed > 0).length;
+  const overspeedCount = list.filter(v => v.status === 'overspeed').length;
+  const totalDistance = round(list.reduce((s, v) => s + v.distance, 0), 2);
+
+  res.json({
+    totalVehicles: total,
+    activeVehicles: activeCount,
+    overspeedVehicles: overspeedCount,
+    averageBattery: avgBattery,
+    totalFleetDistanceKm: totalDistance,
+  });
+});
+
+// ── Emergency Fleet Halt ─────────────────────────────────────────────────────
+app.post('/api/fleet/emergency-stop', (req, res) => {
+  Object.values(vehicles).forEach(v => {
+    if (v.speed > 0) {
+      v.speed = 0;
+      computeDerived(v);
+      addAlert(v.id, 'emergency_stop', 'Emergency fleet stop triggered', 'danger');
+      broadcastVehicle(v.id);
+    }
+  });
+  broadcastFleet();
+  res.json({ success: true, message: 'All vehicles halted' });
+});
 // ── WebSocket ────────────────────────────────────────────────────────────────
 wss.on('connection', ws => {
   console.log('[WS] Client connected');
